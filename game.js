@@ -23,6 +23,7 @@
   const hudBarge = document.getElementById('hud-barge');
   const levelProgressFill = document.getElementById('level-progress-fill');
   const hudRatchet = document.getElementById('hud-ratchet');
+  const hudStation = document.getElementById('hud-station');
   const hudBallast = document.getElementById('hud-ballast');
   const hudPressure = document.getElementById('hud-pressure');
   const hudCurrent = document.getElementById('hud-current');
@@ -37,6 +38,7 @@
   const ctrlReelOut = document.getElementById('ctrl-reel-out');
   const ctrlBallastDown = document.getElementById('ctrl-ballast-down');
   const ctrlBallastUp = document.getElementById('ctrl-ballast-up');
+  const ctrlStation = document.getElementById('ctrl-station');
 
   const btnPlay = document.getElementById('btn-play');
   const btnInstructions = document.getElementById('btn-instructions');
@@ -143,6 +145,12 @@
       multiplier: 1,
       flashTimer: 0,
       lostTension: false
+    },
+    stations: {
+      active: 0, // 0 = Main Pull, 1 = Stabilizer
+      stabAngle: 0,
+      stabTension: 35,
+      stabLocked: false
     }
   };
 
@@ -325,6 +333,10 @@
     if (e.code === 'Space' && state.mode === 'playing') {
       state.sub.sonarPulse = 1;
     }
+    if (e.code === 'Tab' && state.mode === 'playing') {
+      e.preventDefault();
+      state.stations.active = state.stations.active === 0 ? 1 : 0;
+    }
   });
 
   window.addEventListener('keyup', e => {
@@ -349,6 +361,9 @@
   bindHoldButton(ctrlReelOut, 'reelOut');
   bindHoldButton(ctrlBallastDown, 'ballastDown');
   bindHoldButton(ctrlBallastUp, 'ballastUp');
+  ctrlStation.addEventListener('click', () => {
+    state.stations.active = state.stations.active === 0 ? 1 : 0;
+  });
 
   // Direct mouse drag on capstan wheel
   canvas.addEventListener('mousedown', e => {
@@ -543,17 +558,28 @@
       if (s.x < -60) s.x = w + 60;
     }
 
+    // Multi-node station coordination
+    if (state.stations.active === 1) {
+      state.stations.stabLocked = brake || Math.abs(state.capstan.angularVelocity) < 0.15;
+      if (right) state.stations.stabAngle += 2.0 * dt;
+      if (left) state.stations.stabAngle -= 2.0 * dt;
+    } else {
+      state.stations.stabAngle += state.capstan.angularVelocity * 0.6 * dt;
+    }
+    state.stations.stabTension = Math.min(100, Math.max(15, Math.round(30 + Math.abs(state.current.force) * 0.45 + (state.stations.stabLocked ? 20 : 0))));
+
     // Heavy Cargo Barge Physics (acceleration, hydrodynamic resistance, momentum, current)
-    // Ratchet prevents back-slippage when idle/locked; incorrect reverse rotation reduces progress
+    // Ratchet prevents back-slippage when idle/locked; stabilizer station counters current drift
     let pullForce = state.capstan.angularVelocity * 115;
     if (state.capstan.ratchetState === 'LOCKED' && pullForce < 0) {
       pullForce = 0;
     } else if (state.capstan.resistanceTimer > 0) {
       pullForce -= 85;
     }
+    const effectiveCurrent = state.stations.stabLocked ? state.current.force * 0.35 : state.current.force * 0.85;
     const waterResistance = -state.barge.vx * (1.8 + (state.ballast.level / 100) * 0.8);
     const effectiveMass = state.barge.mass + (state.ballast.level / 100) * 2.4;
-    const accel = (pullForce + waterResistance + state.current.force * 0.85) / effectiveMass;
+    const accel = (pullForce + waterResistance + effectiveCurrent) / effectiveMass;
     state.barge.vx += accel * dt;
     if (brake || (state.capstan.ratchetState === 'LOCKED' && state.barge.vx < 0)) {
       state.barge.vx *= Math.pow(0.05, dt);
@@ -661,6 +687,8 @@
     hudBarge.textContent = `${levelPct}%`;
     levelProgressFill.style.width = `${levelPct}%`;
     hudRatchet.textContent = state.capstan.ratchetState;
+    hudStation.textContent = state.stations.active === 0 ? '1: PULL' : '2: STABILIZE';
+    hudStation.style.color = state.stations.active === 1 ? '#ffbe0b' : '#7ee8fa';
     hudBallast.textContent = `${Math.round(state.ballast.level)}%`;
     hudPressure.textContent = `${state.ballast.pressure} PSI`;
     const curDir = state.current.force >= 0 ? '►' : '◄';
@@ -1130,7 +1158,7 @@
     if (state.levelIndex >= 1) {
       const node3X = Math.max(110, capX - 190);
       const node3Y = 64;
-      ctx.strokeStyle = 'rgba(126, 232, 250, 0.35)';
+      ctx.strokeStyle = state.stations.stabLocked ? 'rgba(255, 190, 11, 0.7)' : 'rgba(126, 232, 250, 0.35)';
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(capX - 28, capY);
@@ -1138,7 +1166,13 @@
       ctx.moveTo(node3X, node3Y + 14);
       ctx.lineTo(state.barge.x - 28, state.barge.y - 12);
       ctx.stroke();
-      drawGear(node3X, node3Y, 16, 8, -a * 1.2, '#122c44', '#48c6ef');
+      drawGear(node3X, node3Y, 16, 8, state.stations.stabAngle, '#122c44', state.stations.active === 1 ? '#ffbe0b' : '#48c6ef');
+
+      // Individual tension meter above Stabilizer station
+      ctx.fillStyle = 'rgba(4, 16, 30, 0.8)';
+      ctx.fillRect(node3X - 22, node3Y - 30, 44, 6);
+      ctx.fillStyle = state.stations.stabTension > 75 ? '#ff595e' : '#ffbe0b';
+      ctx.fillRect(node3X - 22, node3Y - 30, 44 * (state.stations.stabTension / 100), 6);
     }
 
     // Main chamber housing

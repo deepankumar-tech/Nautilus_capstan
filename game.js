@@ -50,7 +50,7 @@
   const levelCards = document.querySelectorAll('.level-card');
 
   const LEVELS = [
-    { name: 'Level 1: Training Trench', baseDepth: 1200, ventColor: '#ff7b00', bgTop: '#031d38', bgBottom: '#010812', maxCurrent: 32, deliveries: 2 },
+    { name: 'Level 1: Training Trench', baseDepth: 1200, ventColor: '#ff7b00', bgTop: '#031d38', bgBottom: '#010812', maxCurrent: 68, deliveries: 4 },
     { name: 'Level 2: Twilight Ridge', baseDepth: 2800, ventColor: '#ff4d00', bgTop: '#02152b', bgBottom: '#01060e', maxCurrent: 75, deliveries: 3 },
     { name: 'Level 3: Midnight Vents', baseDepth: 4500, ventColor: '#ff2a55', bgTop: '#020e1f', bgBottom: '#01040a', maxCurrent: 95, deliveries: 3 },
     { name: 'Level 4: Hadal Abyss', baseDepth: 7900, ventColor: '#b5179e', bgTop: '#010814', bgBottom: '#000205', maxCurrent: 115, deliveries: 4 }
@@ -532,8 +532,8 @@
     if (state.current.timer <= 0) {
       state.current.timer = 5 + Math.random() * 4;
       const dir = Math.random() < 0.5 ? -1 : 1;
-      const maxC = LEVELS[state.levelIndex].maxCurrent;
-      state.current.targetForce = dir * (maxC * 0.4 + Math.random() * maxC * 0.6);
+      const maxC = LEVELS[state.levelIndex].maxCurrent * (1 + state.deliveries * 0.15);
+      state.current.targetForce = dir * (maxC * 0.45 + Math.random() * maxC * 0.55);
     }
     state.current.force += (state.current.targetForce - state.current.force) * Math.min(1, dt * 1.4);
 
@@ -575,6 +575,7 @@
         state.combo.count += 1;
         state.combo.multiplier = Math.min(5, 1 + state.combo.count);
         state.combo.flashTimer = 2.0;
+        state.timer += 15; // Expand timer for consecutive clean passes
       } else {
         state.combo.count = 0;
         state.combo.multiplier = 1;
@@ -928,7 +929,7 @@
       ctx.font = 'bold 20px Segoe UI, sans-serif';
       ctx.textAlign = 'center';
       const bonusText = state.combo.multiplier > 1
-        ? `CLEAN PASS! ${state.combo.multiplier}x COMBO (+${500 * state.combo.multiplier})`
+        ? `CLEAN PASS! ${state.combo.multiplier}x COMBO (+${500 * state.combo.multiplier} | +15s)`
         : 'BARGE DELIVERED! +500';
       ctx.fillText(bonusText, state.width / 2, state.height * 0.42);
       ctx.restore();
@@ -1074,7 +1075,7 @@
     const capY = 64;
     const a = state.capstan.angle;
 
-    // Two-node capstan system: secondary guide capstan node on the right
+    // Two-node capstan system: secondary guide capstan node + additional chain connection to barge stern
     const node2X = Math.min(w - 110, capX + 190);
     const node2Y = 64;
     ctx.strokeStyle = 'rgba(126, 232, 250, 0.35)';
@@ -1082,6 +1083,8 @@
     ctx.beginPath();
     ctx.moveTo(capX + 28, capY);
     ctx.lineTo(node2X, node2Y);
+    ctx.moveTo(node2X, node2Y + 14);
+    ctx.lineTo(state.barge.x + 28, state.barge.y - 12);
     ctx.stroke();
     drawGear(node2X, node2Y, 16, 8, a * 1.2, '#122c44', '#48c6ef');
 

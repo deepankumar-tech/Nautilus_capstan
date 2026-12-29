@@ -50,10 +50,10 @@
   const levelCards = document.querySelectorAll('.level-card');
 
   const LEVELS = [
-    { name: 'Level 1: Training Trench', baseDepth: 1200, ventColor: '#ff7b00', bgTop: '#031d38', bgBottom: '#010812', maxCurrent: 68, deliveries: 4 },
-    { name: 'Level 2: Twilight Ridge', baseDepth: 2800, ventColor: '#ff4d00', bgTop: '#02152b', bgBottom: '#01060e', maxCurrent: 75, deliveries: 3 },
-    { name: 'Level 3: Midnight Vents', baseDepth: 4500, ventColor: '#ff2a55', bgTop: '#020e1f', bgBottom: '#01040a', maxCurrent: 95, deliveries: 3 },
-    { name: 'Level 4: Hadal Abyss', baseDepth: 7900, ventColor: '#b5179e', bgTop: '#010814', bgBottom: '#000205', maxCurrent: 115, deliveries: 4 }
+    { name: 'Level 1: Training Trench', baseDepth: 1200, ventColor: '#ff7b00', bgTop: '#031d38', bgBottom: '#010812', maxCurrent: 68, deliveries: 4, crushingDepth: false },
+    { name: 'Level 2: Crushing Depth Trench', baseDepth: 2800, ventColor: '#ff4d00', bgTop: '#02152b', bgBottom: '#01060e', maxCurrent: 85, deliveries: 4, crushingDepth: true },
+    { name: 'Level 3: Midnight Vents', baseDepth: 4500, ventColor: '#ff2a55', bgTop: '#020e1f', bgBottom: '#01040a', maxCurrent: 95, deliveries: 4, crushingDepth: true },
+    { name: 'Level 4: Hadal Abyss', baseDepth: 7900, ventColor: '#b5179e', bgTop: '#010814', bgBottom: '#000205', maxCurrent: 115, deliveries: 5, crushingDepth: true }
   ];
 
   const state = {
@@ -809,11 +809,50 @@
     }
 
     if (state.mode === 'playing') {
+      if (lvl.crushingDepth) {
+        drawCrushingDepthEffects(w, h);
+      }
       drawRelics();
       drawBargeAndDestination();
       drawCapstanAndSub(w);
       drawBallastChamber();
     }
+  }
+
+  function drawCrushingDepthEffects(w, h) {
+    const pulse = 0.55 + 0.45 * Math.sin(state.time * 4);
+    const dangerZoneY = h * 0.62;
+
+    // Active crushing depth gradient
+    const crushGrad = ctx.createLinearGradient(0, dangerZoneY, 0, h);
+    crushGrad.addColorStop(0, 'rgba(181, 23, 158, 0)');
+    crushGrad.addColorStop(1, `rgba(255, 42, 85, ${0.22 * pulse})`);
+    ctx.fillStyle = crushGrad;
+    ctx.fillRect(0, dangerZoneY, w, h - dangerZoneY);
+
+    // Depth indicator line
+    ctx.save();
+    ctx.strokeStyle = `rgba(255, 89, 94, ${0.45 * pulse})`;
+    ctx.setLineDash([8, 6]);
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(70, dangerZoneY);
+    ctx.lineTo(w - 70, dangerZoneY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.fillStyle = 'rgba(255, 130, 140, 0.85)';
+    ctx.font = 'bold 11px Segoe UI, sans-serif';
+    ctx.textAlign = 'right';
+    ctx.fillText('CRUSHING DEPTH THRESHOLD', w - 80, dangerZoneY - 6);
+
+    if (state.sub.y > dangerZoneY) {
+      ctx.fillStyle = `rgba(255, 89, 94, ${0.7 + 0.3 * pulse})`;
+      ctx.font = 'bold 16px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('⚠ CRUSHING DEPTH — REEL IN!', w / 2, 124);
+    }
+    ctx.restore();
   }
 
   function drawBallastChamber() {
@@ -1075,7 +1114,7 @@
     const capY = 64;
     const a = state.capstan.angle;
 
-    // Two-node capstan system: secondary guide capstan node + additional chain connection to barge stern
+    // Multi-node capstan system: right guide node + left stabilizer node (Level 2+)
     const node2X = Math.min(w - 110, capX + 190);
     const node2Y = 64;
     ctx.strokeStyle = 'rgba(126, 232, 250, 0.35)';
@@ -1087,6 +1126,20 @@
     ctx.lineTo(state.barge.x + 28, state.barge.y - 12);
     ctx.stroke();
     drawGear(node2X, node2Y, 16, 8, a * 1.2, '#122c44', '#48c6ef');
+
+    if (state.levelIndex >= 1) {
+      const node3X = Math.max(110, capX - 190);
+      const node3Y = 64;
+      ctx.strokeStyle = 'rgba(126, 232, 250, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(capX - 28, capY);
+      ctx.lineTo(node3X, node3Y);
+      ctx.moveTo(node3X, node3Y + 14);
+      ctx.lineTo(state.barge.x - 28, state.barge.y - 12);
+      ctx.stroke();
+      drawGear(node3X, node3Y, 16, 8, -a * 1.2, '#122c44', '#48c6ef');
+    }
 
     // Main chamber housing
     ctx.fillStyle = 'rgba(7, 22, 38, 0.9)';

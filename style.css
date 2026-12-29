@@ -184,6 +184,27 @@ html, body {
   text-align: center;
 }
 
+#tutorial-banner {
+  position: absolute;
+  bottom: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(0, 119, 182, 0.88);
+  border: 1px solid #90e0ef;
+  color: #ffffff;
+  padding: 8px 18px;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  z-index: 12;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  text-align: center;
+}
+
+#tutorial-banner.hidden {
+  display: none;
+}
+
 /* Overlays */
 .overlay {
   position: absolute;

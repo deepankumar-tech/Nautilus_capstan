@@ -40,6 +40,11 @@
       </div>
     </div>
 
+    <!-- Tutorial Banner (Level 1) -->
+    <div id="tutorial-banner" class="hidden">
+      <span id="tutorial-text">Step 1: Hold <strong>D / ►</strong> or <strong>Forward</strong> to rotate the capstan.</span>
+    </div>
+
     <!-- Interactive Control Deck & Instructions -->
     <div id="control-deck" class="hidden">
       <div class="control-buttons">
@@ -114,6 +119,20 @@
           </button>
         </div>
         <button id="btn-back-levels" class="btn">Back</button>
+      </div>
+    </div>
+
+    <!-- Level Complete Screen -->
+    <div id="level-complete-screen" class="overlay">
+      <div class="panel">
+        <div class="emblem">🏆</div>
+        <h2 id="complete-title">Training Trench Complete!</h2>
+        <p class="subtitle" id="complete-stats">Score: 0 • Distance: 0m</p>
+        <div class="menu-buttons">
+          <button id="btn-next-level" class="btn btn-primary">Next Level</button>
+          <button id="btn-replay-level" class="btn">Replay Level</button>
+          <button id="btn-complete-menu" class="btn">Main Menu</button>
+        </div>
       </div>
     </div>
   </div>

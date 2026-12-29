@@ -6,6 +6,11 @@
   const titleScreen = document.getElementById('title-screen');
   const instructionsScreen = document.getElementById('instructions-screen');
   const levelsScreen = document.getElementById('levels-screen');
+  const levelCompleteScreen = document.getElementById('level-complete-screen');
+  const completeTitle = document.getElementById('complete-title');
+  const completeStats = document.getElementById('complete-stats');
+  const tutorialBanner = document.getElementById('tutorial-banner');
+  const tutorialText = document.getElementById('tutorial-text');
   const hud = document.getElementById('hud');
   const hudLevel = document.getElementById('hud-level');
   const hudTimer = document.getElementById('hud-timer');
@@ -39,13 +44,16 @@
   const btnBackInstructions = document.getElementById('btn-back-instructions');
   const btnBackLevels = document.getElementById('btn-back-levels');
   const btnMenu = document.getElementById('btn-menu');
+  const btnNextLevel = document.getElementById('btn-next-level');
+  const btnReplayLevel = document.getElementById('btn-replay-level');
+  const btnCompleteMenu = document.getElementById('btn-complete-menu');
   const levelCards = document.querySelectorAll('.level-card');
 
   const LEVELS = [
-    { name: 'Level 1: Sunlight Dropoff', baseDepth: 1200, ventColor: '#ff7b00', bgTop: '#031d38', bgBottom: '#010812' },
-    { name: 'Level 2: Twilight Ridge', baseDepth: 2800, ventColor: '#ff4d00', bgTop: '#02152b', bgBottom: '#01060e' },
-    { name: 'Level 3: Midnight Vents', baseDepth: 4500, ventColor: '#ff2a55', bgTop: '#020e1f', bgBottom: '#01040a' },
-    { name: 'Level 4: Hadal Abyss', baseDepth: 7900, ventColor: '#b5179e', bgTop: '#010814', bgBottom: '#000205' }
+    { name: 'Level 1: Training Trench', baseDepth: 1200, ventColor: '#ff7b00', bgTop: '#031d38', bgBottom: '#010812', maxCurrent: 32, deliveries: 2 },
+    { name: 'Level 2: Twilight Ridge', baseDepth: 2800, ventColor: '#ff4d00', bgTop: '#02152b', bgBottom: '#01060e', maxCurrent: 75, deliveries: 3 },
+    { name: 'Level 3: Midnight Vents', baseDepth: 4500, ventColor: '#ff2a55', bgTop: '#020e1f', bgBottom: '#01040a', maxCurrent: 95, deliveries: 3 },
+    { name: 'Level 4: Hadal Abyss', baseDepth: 7900, ventColor: '#b5179e', bgTop: '#010814', bgBottom: '#000205', maxCurrent: 115, deliveries: 4 }
   ];
 
   const state = {
@@ -55,7 +63,8 @@
     timer: 120,
     distanceTravelled: 0,
     deliveries: 0,
-    targetDeliveries: 3,
+    targetDeliveries: 2,
+    tutorialStep: 0,
     time: 0,
     width: 0,
     height: 0,
@@ -245,7 +254,7 @@
   }
 
   function showOverlay(target) {
-    [titleScreen, instructionsScreen, levelsScreen].forEach(el => el.classList.remove('active'));
+    [titleScreen, instructionsScreen, levelsScreen, levelCompleteScreen].forEach(el => el.classList.remove('active'));
     if (target) target.classList.add('active');
   }
 
@@ -256,6 +265,10 @@
     state.timer = 120;
     state.distanceTravelled = 0;
     state.deliveries = 0;
+    state.targetDeliveries = LEVELS[levelIdx].deliveries;
+    state.tutorialStep = levelIdx === 0 ? 0 : 3;
+    state.current.force = levelIdx === 0 ? 18 : 40;
+    state.current.targetForce = levelIdx === 0 ? 22 : 45;
     state.capstan.cableLength = Math.min(200, state.height * 0.35);
     state.sub.x = state.width / 2;
     state.sub.y = 70 + state.capstan.cableLength;
@@ -271,6 +284,10 @@
     hudScore.textContent = '0';
     hud.classList.remove('hidden');
     controlDeck.classList.remove('hidden');
+    tutorialBanner.classList.toggle('hidden', levelIdx !== 0);
+    if (levelIdx === 0) {
+      tutorialText.innerHTML = 'Step 1: Hold <strong>D / ►</strong> or <strong>Forward</strong> to rotate the capstan.';
+    }
     showOverlay(null);
   }
 
@@ -278,6 +295,7 @@
     state.mode = 'title';
     hud.classList.add('hidden');
     controlDeck.classList.add('hidden');
+    tutorialBanner.classList.add('hidden');
     showOverlay(titleScreen);
   }
 
@@ -288,6 +306,12 @@
   btnBackInstructions.addEventListener('click', () => showOverlay(titleScreen));
   btnBackLevels.addEventListener('click', () => showOverlay(titleScreen));
   btnMenu.addEventListener('click', returnToMenu);
+  btnNextLevel.addEventListener('click', () => {
+    const next = (state.levelIndex + 1) % LEVELS.length;
+    startGame(next);
+  });
+  btnReplayLevel.addEventListener('click', () => startGame(state.levelIndex));
+  btnCompleteMenu.addEventListener('click', returnToMenu);
 
   levelCards.forEach(card => {
     card.addEventListener('click', () => {
@@ -508,7 +532,8 @@
     if (state.current.timer <= 0) {
       state.current.timer = 5 + Math.random() * 4;
       const dir = Math.random() < 0.5 ? -1 : 1;
-      state.current.targetForce = dir * (40 + Math.random() * 75);
+      const maxC = LEVELS[state.levelIndex].maxCurrent;
+      state.current.targetForce = dir * (maxC * 0.4 + Math.random() * maxC * 0.6);
     }
     state.current.force += (state.current.targetForce - state.current.force) * Math.min(1, dt * 1.4);
 
@@ -561,6 +586,30 @@
       state.barge.deliveredTimer = 2.2;
       state.barge.x = state.barge.startX;
       state.barge.vx = 0;
+
+      if (state.deliveries >= state.targetDeliveries) {
+        state.mode = 'complete';
+        hud.classList.add('hidden');
+        controlDeck.classList.add('hidden');
+        tutorialBanner.classList.add('hidden');
+        completeTitle.textContent = `${LEVELS[state.levelIndex].name} Complete!`;
+        completeStats.textContent = `Score: ${state.score} • Distance: ${Math.round(state.distanceTravelled)}m • Combo: ${state.combo.multiplier}x`;
+        showOverlay(levelCompleteScreen);
+      }
+    }
+
+    // Level 1 Tutorial Progression
+    if (state.levelIndex === 0 && state.tutorialStep < 3) {
+      if (state.tutorialStep === 0 && state.capstan.angularVelocity > 0.5) {
+        state.tutorialStep = 1;
+        tutorialText.innerHTML = 'Step 2: Keep <strong>Chain Tension</strong> steady &amp; watch the <strong>Ratchet</strong> lock!';
+      } else if (state.tutorialStep === 1 && state.capstan.tension > 35) {
+        state.tutorialStep = 2;
+        tutorialText.innerHTML = 'Step 3: Haul the barge into the <strong>DOCK</strong> against the gentle current!';
+      } else if (state.tutorialStep === 2 && state.deliveries >= 1) {
+        state.tutorialStep = 3;
+        tutorialText.innerHTML = 'Great job! Deliver one more barge to complete the Training Trench.';
+      }
     }
 
     if (state.combo.flashTimer > 0) {
@@ -1024,6 +1073,17 @@
     const capX = w / 2;
     const capY = 64;
     const a = state.capstan.angle;
+
+    // Two-node capstan system: secondary guide capstan node on the right
+    const node2X = Math.min(w - 110, capX + 190);
+    const node2Y = 64;
+    ctx.strokeStyle = 'rgba(126, 232, 250, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(capX + 28, capY);
+    ctx.lineTo(node2X, node2Y);
+    ctx.stroke();
+    drawGear(node2X, node2Y, 16, 8, a * 1.2, '#122c44', '#48c6ef');
 
     // Main chamber housing
     ctx.fillStyle = 'rgba(7, 22, 38, 0.9)';

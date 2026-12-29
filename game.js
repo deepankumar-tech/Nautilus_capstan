@@ -11,6 +11,7 @@
   const hudDepth = document.getElementById('hud-depth');
   const hudRotation = document.getElementById('hud-rotation');
   const hudTension = document.getElementById('hud-tension');
+  const hudChainState = document.getElementById('hud-chain-state');
   const hudAction = document.getElementById('hud-action');
   const hudScore = document.getElementById('hud-score');
   const controlDeck = document.getElementById('control-deck');
@@ -76,7 +77,13 @@
     vents: [],
     relics: [],
     trenchLeft: [],
-    trenchRight: []
+    trenchRight: [],
+    chain: {
+      segments: [],
+      numSegments: 14,
+      snagged: false,
+      status: 'NORMAL'
+    }
   };
 
   function resizeCanvas() {
@@ -148,6 +155,18 @@
     // Reset submarine position
     state.sub.x = w / 2;
     state.sub.y = 70 + state.capstan.cableLength;
+    initChain(w / 2, 82, state.sub.x, state.sub.y);
+  }
+
+  function initChain(x1, y1, x2, y2) {
+    const n = state.chain.numSegments;
+    state.chain.segments = [];
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      const x = x1 + (x2 - x1) * t;
+      const y = y1 + (y2 - y1) * t;
+      state.chain.segments.push({ x, y, oldX: x, oldY: y });
+    }
   }
 
   function spawnRelics() {
@@ -175,6 +194,7 @@
     state.sub.y = 70 + state.capstan.cableLength;
     state.sub.vx = 0;
     state.sub.vy = 0;
+    initChain(state.width / 2, 82, state.sub.x, state.sub.y);
     spawnRelics();
 
     hudLevel.textContent = LEVELS[levelIdx].name;
@@ -362,6 +382,9 @@
     const targetY = 70 + state.capstan.cableLength;
     state.sub.y += (targetY - state.sub.y) * Math.min(1, dt * 8);
 
+    // Update Verlet anchor chain physics
+    updateChainPhysics(dt, w / 2, 82);
+
     if (state.sub.sonarPulse > 0) {
       state.sub.sonarPulse = Math.max(0, state.sub.sonarPulse - dt * 1.4);
     }
@@ -387,7 +410,82 @@
     const deg = ((Math.round((state.capstan.angle * 180) / Math.PI) % 360) + 360) % 360;
     hudRotation.textContent = `${deg}°`;
     hudTension.textContent = `${Math.round(state.capstan.tension)}%`;
+    hudChainState.textContent = state.chain.status;
+    hudChainState.style.color = state.chain.status === 'TIGHT' || state.chain.status === 'SNAGGED'
+      ? '#ff595e'
+      : state.chain.status === 'LOOSE'
+        ? '#ffbe0b'
+        : '#7ee8fa';
     hudAction.textContent = state.activeAction;
+  }
+
+  function updateChainPhysics(dt, capX, capY) {
+    const segs = state.chain.segments;
+    if (segs.length === 0) return;
+
+    const gravity = 360 * dt * dt;
+    const damping = 0.96;
+    const swingForce = state.capstan.angularVelocity * 18 * dt * dt;
+
+    for (let i = 1; i < segs.length - 1; i++) {
+      const s = segs[i];
+      const vx = (s.x - s.oldX) * damping;
+      const vy = (s.y - s.oldY) * damping;
+      s.oldX = s.x;
+      s.oldY = s.y;
+      s.x += vx + swingForce;
+      s.y += vy + gravity;
+    }
+
+    const segLen = state.capstan.cableLength / (segs.length - 1);
+    state.chain.snagged = false;
+
+    for (let iter = 0; iter < 6; iter++) {
+      segs[0].x = capX;
+      segs[0].y = capY;
+      segs[segs.length - 1].x = state.sub.x;
+      segs[segs.length - 1].y = state.sub.y;
+
+      for (let i = 0; i < segs.length - 1; i++) {
+        const a = segs[i];
+        const b = segs[i + 1];
+        const dx = b.x - a.x;
+        const dy = b.y - a.y;
+        const dist = Math.hypot(dx, dy) || 0.001;
+        const diff = (segLen - dist) / dist;
+        if (i !== 0) {
+          a.x -= dx * diff * 0.5;
+          a.y -= dy * diff * 0.5;
+        }
+        if (i + 1 !== segs.length - 1) {
+          b.x += dx * diff * 0.5;
+          b.y += dy * diff * 0.5;
+        }
+      }
+
+      // Collision detection against trench walls & vents
+      for (let i = 1; i < segs.length - 1; i++) {
+        const s = segs[i];
+        if (s.x < 65) { s.x = 65; state.chain.snagged = true; }
+        if (s.x > state.width - 65) { s.x = state.width - 65; state.chain.snagged = true; }
+        for (const v of state.vents) {
+          if (Math.hypot(s.x - v.x, s.y - (v.y - v.height * 0.5)) < 26) {
+            s.y = v.y - v.height * 0.5 - 26;
+            state.chain.snagged = true;
+          }
+        }
+      }
+    }
+
+    if (state.chain.snagged) {
+      state.chain.status = 'SNAGGED';
+    } else if (state.capstan.tension >= 75) {
+      state.chain.status = 'TIGHT';
+    } else if (state.capstan.tension <= 28) {
+      state.chain.status = 'LOOSE';
+    } else {
+      state.chain.status = 'NORMAL';
+    }
   }
 
   // Render Loop
@@ -536,29 +634,38 @@
     ctx.restore();
   }
 
-  function drawAnchorChain(x1, y1, x2, y2, offset) {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const dist = Math.hypot(dx, dy);
-    const angle = Math.atan2(dy, dx);
-    const linkSpacing = 14;
-    const count = Math.floor(dist / linkSpacing);
+  function drawAnchorChainPhysics() {
+    const segs = state.chain.segments;
+    if (segs.length < 2) return;
 
-    ctx.save();
-    ctx.translate(x1, y1);
-    ctx.rotate(angle);
-    ctx.strokeStyle = '#90e0ef';
-    ctx.lineWidth = 2;
+    const status = state.chain.status;
+    const color = status === 'TIGHT'
+      ? '#ff595e'
+      : status === 'SNAGGED'
+        ? '#ffbe0b'
+        : status === 'LOOSE'
+          ? '#48cae4'
+          : '#90e0ef';
 
-    const shift = ((offset % linkSpacing) + linkSpacing) % linkSpacing;
-    for (let i = 0; i <= count; i++) {
-      const lx = i * linkSpacing + shift - linkSpacing;
-      if (lx < 0 || lx > dist) continue;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = status === 'TIGHT' ? 2.6 : 2;
+
+    for (let i = 0; i < segs.length - 1; i++) {
+      const a = segs[i];
+      const b = segs[i + 1];
+      const mx = (a.x + b.x) / 2;
+      const my = (a.y + b.y) / 2;
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+
+      ctx.save();
+      ctx.translate(mx, my);
+      ctx.rotate(angle);
       ctx.beginPath();
-      ctx.ellipse(lx, 0, 5.5, 3, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, 0, Math.max(4, len * 0.45), 3.2, 0, 0, Math.PI * 2);
       ctx.stroke();
+      ctx.restore();
     }
-    ctx.restore();
   }
 
   function drawCapstanAndSub(w) {
@@ -589,8 +696,8 @@
     ctx.lineTo(state.sub.x + 14, state.sub.y);
     ctx.stroke();
 
-    // Anchor chain to submersible
-    drawAnchorChain(capX, capY + 18, state.sub.x, state.sub.y, state.capstan.chainOffset);
+    // Anchor chain to submersible (Verlet physics)
+    drawAnchorChainPhysics();
 
     // Ratchet wheel & teeth
     ctx.save();

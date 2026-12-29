@@ -8,11 +8,15 @@
   const levelsScreen = document.getElementById('levels-screen');
   const hud = document.getElementById('hud');
   const hudLevel = document.getElementById('hud-level');
+  const hudTimer = document.getElementById('hud-timer');
+  const hudDistance = document.getElementById('hud-distance');
   const hudDepth = document.getElementById('hud-depth');
   const hudRotation = document.getElementById('hud-rotation');
   const hudTension = document.getElementById('hud-tension');
+  const tensionMeterFill = document.getElementById('tension-meter-fill');
   const hudChainState = document.getElementById('hud-chain-state');
   const hudBarge = document.getElementById('hud-barge');
+  const levelProgressFill = document.getElementById('level-progress-fill');
   const hudRatchet = document.getElementById('hud-ratchet');
   const hudBallast = document.getElementById('hud-ballast');
   const hudPressure = document.getElementById('hud-pressure');
@@ -48,6 +52,10 @@
     mode: 'title', // 'title' | 'playing'
     levelIndex: 0,
     score: 0,
+    timer: 120,
+    distanceTravelled: 0,
+    deliveries: 0,
+    targetDeliveries: 3,
     time: 0,
     width: 0,
     height: 0,
@@ -245,6 +253,9 @@
     state.levelIndex = levelIdx;
     state.mode = 'playing';
     state.score = 0;
+    state.timer = 120;
+    state.distanceTravelled = 0;
+    state.deliveries = 0;
     state.capstan.cableLength = Math.min(200, state.height * 0.35);
     state.sub.x = state.width / 2;
     state.sub.y = 70 + state.capstan.cableLength;
@@ -318,6 +329,13 @@
   // Direct mouse drag on capstan wheel
   canvas.addEventListener('mousedown', e => {
     if (state.mode !== 'playing') return;
+
+    // Countdown timer
+    state.timer = Math.max(0, state.timer - dt);
+    const mins = Math.floor(state.timer / 60);
+    const secs = Math.floor(state.timer % 60);
+    hudTimer.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    hudTimer.style.color = state.timer <= 20 ? '#ff595e' : '#7ee8fa';
     const rect = canvas.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
@@ -376,6 +394,13 @@
     }
 
     if (state.mode !== 'playing') return;
+
+    // Countdown timer
+    state.timer = Math.max(0, state.timer - dt);
+    const mins = Math.floor(state.timer / 60);
+    const secs = Math.floor(state.timer % 60);
+    hudTimer.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    hudTimer.style.color = state.timer <= 20 ? '#ff595e' : '#7ee8fa';
 
     // Capstan & Submersible Controls (Keyboard + Mouse)
     const left = state.keys['ArrowLeft'] || state.keys['KeyA'] || state.mouseControls.reverse || state.mouseControls.dragDir < 0;
@@ -510,6 +535,8 @@
     }
     state.barge.x += state.barge.vx * dt;
     state.barge.x = Math.max(110, Math.min(w - 110, state.barge.x));
+    state.distanceTravelled += Math.abs(state.barge.vx) * dt * 0.25;
+    hudDistance.textContent = `${Math.round(state.distanceTravelled)}m`;
     const stabilityBob = Math.sin(state.time * 2.6) * (1 - state.ballast.level / 100) * 7;
     state.barge.y = h - 92 + stabilityBob;
 
@@ -529,6 +556,7 @@
       }
       state.combo.lostTension = false;
       state.score += 500 * state.combo.multiplier;
+      state.deliveries += 1;
       hudScore.textContent = String(state.score);
       state.barge.deliveredTimer = 2.2;
       state.barge.x = state.barge.startX;
@@ -566,7 +594,10 @@
     hudDepth.textContent = `${currentDepth.toLocaleString()}m`;
     const deg = ((Math.round((state.capstan.angle * 180) / Math.PI) % 360) + 360) % 360;
     hudRotation.textContent = `${deg}°`;
-    hudTension.textContent = `${Math.round(state.capstan.tension)}%`;
+    const tensionPct = Math.round(state.capstan.tension);
+    hudTension.textContent = `${tensionPct}%`;
+    tensionMeterFill.style.width = `${tensionPct}%`;
+    tensionMeterFill.style.backgroundColor = tensionPct >= 75 ? '#ff595e' : tensionPct <= 28 ? '#ffbe0b' : '#48c6ef';
     hudChainState.textContent = state.chain.status;
     hudChainState.style.color = state.chain.status === 'TIGHT' || state.chain.status === 'SNAGGED'
       ? '#ff595e'
@@ -576,7 +607,9 @@
     const progress = Math.max(0, Math.min(100, Math.round(
       ((state.barge.x - state.barge.startX) / Math.max(1, state.barge.destX - state.barge.startX)) * 100
     )));
-    hudBarge.textContent = `${progress}%`;
+    const levelPct = Math.min(100, Math.round(((state.deliveries + progress / 100) / state.targetDeliveries) * 100));
+    hudBarge.textContent = `${levelPct}%`;
+    levelProgressFill.style.width = `${levelPct}%`;
     hudRatchet.textContent = state.capstan.ratchetState;
     hudBallast.textContent = `${Math.round(state.ballast.level)}%`;
     hudPressure.textContent = `${state.ballast.pressure} PSI`;

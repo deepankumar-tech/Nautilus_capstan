@@ -14,11 +14,19 @@
     <div id="hud" class="hidden">
       <div class="hud-left">
         <span class="hud-badge" id="hud-level">Level 1: Sunlight Dropoff</span>
+        <span class="hud-stat">Time: <strong id="hud-timer">02:00</strong></span>
+        <span class="hud-stat">Distance: <strong id="hud-distance">0m</strong></span>
         <span class="hud-stat">Depth: <strong id="hud-depth">1,200m</strong></span>
         <span class="hud-stat">Rotation: <strong id="hud-rotation">0°</strong></span>
-        <span class="hud-stat">Tension: <strong id="hud-tension">0%</strong></span>
+        <span class="hud-stat hud-meter">
+          Tension: <strong id="hud-tension">0%</strong>
+          <span class="meter-bar"><span id="tension-meter-fill" class="meter-fill"></span></span>
+        </span>
         <span class="hud-stat">Chain: <strong id="hud-chain-state">NORMAL</strong></span>
-        <span class="hud-stat">Barge: <strong id="hud-barge">0%</strong></span>
+        <span class="hud-stat hud-meter">
+          Level: <strong id="hud-barge">0%</strong>
+          <span class="meter-bar"><span id="level-progress-fill" class="meter-fill"></span></span>
+        </span>
         <span class="hud-stat">Ratchet: <strong id="hud-ratchet">LOCKED</strong></span>
         <span class="hud-stat">Ballast: <strong id="hud-ballast">50%</strong></span>
         <span class="hud-stat">Pressure: <strong id="hud-pressure">50 PSI</strong></span>

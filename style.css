@@ -74,6 +74,29 @@ html, body {
   color: #7ee8fa;
 }
 
+.hud-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.meter-bar {
+  width: 54px;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 999px;
+  overflow: hidden;
+  display: inline-block;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: #48c6ef;
+  transition: width 0.1s linear, background-color 0.2s;
+}
+
 .hud-right {
   pointer-events: auto;
 }

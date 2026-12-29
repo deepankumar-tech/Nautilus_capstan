@@ -18,6 +18,7 @@
   const hudPressure = document.getElementById('hud-pressure');
   const hudCurrent = document.getElementById('hud-current');
   const hudAction = document.getElementById('hud-action');
+  const hudCombo = document.getElementById('hud-combo');
   const hudScore = document.getElementById('hud-score');
   const controlDeck = document.getElementById('control-deck');
   const ctrlReverse = document.getElementById('ctrl-reverse');
@@ -119,6 +120,12 @@
       targetForce: 45,
       timer: 6,
       streaks: []
+    },
+    combo: {
+      count: 0,
+      multiplier: 1,
+      flashTimer: 0,
+      lostTension: false
     }
   };
 
@@ -512,11 +519,24 @@
 
     // Check barge destination docking
     if (Math.abs(state.barge.x - state.barge.destX) < 28) {
-      state.score += 500;
+      if (!state.combo.lostTension) {
+        state.combo.count += 1;
+        state.combo.multiplier = Math.min(5, 1 + state.combo.count);
+        state.combo.flashTimer = 2.0;
+      } else {
+        state.combo.count = 0;
+        state.combo.multiplier = 1;
+      }
+      state.combo.lostTension = false;
+      state.score += 500 * state.combo.multiplier;
       hudScore.textContent = String(state.score);
       state.barge.deliveredTimer = 2.2;
       state.barge.x = state.barge.startX;
       state.barge.vx = 0;
+    }
+
+    if (state.combo.flashTimer > 0) {
+      state.combo.flashTimer = Math.max(0, state.combo.flashTimer - dt);
     }
 
     // Update Verlet anchor chain physics connected to the barge
@@ -569,6 +589,8 @@
         ? '#ffbe0b'
         : '#7ee8fa';
     hudAction.textContent = state.activeAction;
+    hudCombo.textContent = `${state.combo.multiplier}x`;
+    hudCombo.style.color = state.combo.multiplier > 1 ? '#ffbe0b' : '#7ee8fa';
   }
 
   function updateChainPhysics(dt, capX, capY) {
@@ -631,10 +653,12 @@
 
     if (state.chain.snagged) {
       state.chain.status = 'SNAGGED';
+      state.combo.lostTension = true;
     } else if (state.capstan.tension >= 75) {
       state.chain.status = 'TIGHT';
     } else if (state.capstan.tension <= 28) {
       state.chain.status = 'LOOSE';
+      state.combo.lostTension = true;
     } else {
       state.chain.status = 'NORMAL';
     }
@@ -821,7 +845,21 @@
       ctx.fillStyle = '#7ee8fa';
       ctx.font = 'bold 20px Segoe UI, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('BARGE DELIVERED! +500', state.width / 2, state.height * 0.42);
+      const bonusText = state.combo.multiplier > 1
+        ? `CLEAN PASS! ${state.combo.multiplier}x COMBO (+${500 * state.combo.multiplier})`
+        : 'BARGE DELIVERED! +500';
+      ctx.fillText(bonusText, state.width / 2, state.height * 0.42);
+      ctx.restore();
+    }
+
+    if (state.combo.flashTimer > 0) {
+      const r = (2.0 - state.combo.flashTimer) * 70 + 20;
+      ctx.save();
+      ctx.strokeStyle = `rgba(255, 190, 11, ${state.combo.flashTimer * 0.45})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(b.destX, b.y, r, 0, Math.PI * 2);
+      ctx.stroke();
       ctx.restore();
     }
   }

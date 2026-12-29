@@ -151,7 +151,8 @@
       stabAngle: 0,
       stabTension: 35,
       stabLocked: false
-    }
+    },
+    obstacles: []
   };
 
   function resizeCanvas() {
@@ -224,6 +225,12 @@
       state.trenchLeft.push({ x: 35 + Math.sin(i * 1.1) * 28 + Math.random() * 18, y });
       state.trenchRight.push({ x: w - (35 + Math.cos(i * 1.2) * 28 + Math.random() * 18), y });
     }
+
+    // Dynamic depth gradient obstacle zones along the route
+    state.obstacles = [
+      { x: w * 0.38, width: 84, phase: 0, active: false },
+      { x: w * 0.64, width: 84, phase: Math.PI, active: false }
+    ];
 
     // Collectible relics
     spawnRelics();
@@ -639,6 +646,15 @@
       }
     }
 
+    // Update dynamic depth gradient obstacles
+    if (LEVELS[state.levelIndex].crushingDepth) {
+      for (const ob of state.obstacles) {
+        ob.active = Math.sin(state.time * 0.9 + ob.phase) > 0.15;
+        if (ob.active && Math.abs(state.barge.x - ob.x) < ob.width * 0.5 && state.ballast.level < 65) {
+          state.barge.vx *= Math.pow(0.08, dt);
+        }
+      }
+    }
     if (state.combo.flashTimer > 0) {
       state.combo.flashTimer = Math.max(0, state.combo.flashTimer - dt);
     }
@@ -880,6 +896,32 @@
       ctx.textAlign = 'center';
       ctx.fillText('⚠ CRUSHING DEPTH — REEL IN!', w / 2, 124);
     }
+
+    // Dynamic obstacle zones along the route
+    for (const ob of state.obstacles) {
+      ctx.save();
+      if (ob.active) {
+        ctx.fillStyle = `rgba(255, 42, 85, ${0.18 + 0.12 * pulse})`;
+        ctx.fillRect(ob.x - ob.width / 2, dangerZoneY, ob.width, h - dangerZoneY);
+        ctx.strokeStyle = `rgba(255, 89, 94, ${0.7 * pulse})`;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(ob.x - ob.width / 2, dangerZoneY, ob.width, h - dangerZoneY);
+
+        // Warning light beacon
+        ctx.fillStyle = '#ff595e';
+        ctx.beginPath();
+        ctx.arc(ob.x, dangerZoneY + 12, 5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = 'rgba(72, 198, 239, 0.08)';
+        ctx.fillRect(ob.x - ob.width / 2, dangerZoneY, ob.width, h - dangerZoneY);
+        ctx.fillStyle = '#48c6ef';
+        ctx.beginPath();
+        ctx.arc(ob.x, dangerZoneY + 12, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     ctx.restore();
   }
 
@@ -1002,7 +1044,15 @@
       ctx.restore();
     }
 
-    if (state.combo.flashTimer > 0) {
+    // Update dynamic depth gradient obstacles
+    if (LEVELS[state.levelIndex].crushingDepth) {
+      for (const ob of state.obstacles) {
+        ob.active = Math.sin(state.time * 0.9 + ob.phase) > 0.15;
+        if (ob.active && Math.abs(state.barge.x - ob.x) < ob.width * 0.5 && state.ballast.level < 65) {
+          state.barge.vx *= Math.pow(0.08, dt);
+        }
+      }
+    }
       const r = (2.0 - state.combo.flashTimer) * 70 + 20;
       ctx.save();
       ctx.strokeStyle = `rgba(255, 190, 11, ${state.combo.flashTimer * 0.45})`;

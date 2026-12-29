@@ -16,6 +16,7 @@
   const hudRatchet = document.getElementById('hud-ratchet');
   const hudBallast = document.getElementById('hud-ballast');
   const hudPressure = document.getElementById('hud-pressure');
+  const hudCurrent = document.getElementById('hud-current');
   const hudAction = document.getElementById('hud-action');
   const hudScore = document.getElementById('hud-score');
   const controlDeck = document.getElementById('control-deck');
@@ -112,6 +113,12 @@
       level: 50,
       pressure: 50,
       wavePhase: 0
+    },
+    current: {
+      force: 40,
+      targetForce: 45,
+      timer: 6,
+      streaks: []
     }
   };
 
@@ -166,6 +173,14 @@
       width: 26 + Math.random() * 16,
       height: 28 + Math.random() * 24,
       phase: Math.random() * Math.PI * 2
+    }));
+
+    // Directional underwater current streaks
+    state.current.streaks = Array.from({ length: 28 }, () => ({
+      x: Math.random() * w,
+      y: 120 + Math.random() * (h - 180),
+      len: 24 + Math.random() * 40,
+      alpha: 0.15 + Math.random() * 0.25
     }));
 
     // Distant trench walls (polygonal silhouettes)
@@ -456,7 +471,22 @@
     const targetY = 70 + state.capstan.cableLength;
     state.sub.y += (targetY - state.sub.y) * Math.min(1, dt * 8);
 
-    // Heavy Cargo Barge Physics (acceleration, hydrodynamic resistance, momentum)
+    // Dynamic underwater current shifts
+    state.current.timer -= dt;
+    if (state.current.timer <= 0) {
+      state.current.timer = 5 + Math.random() * 4;
+      const dir = Math.random() < 0.5 ? -1 : 1;
+      state.current.targetForce = dir * (40 + Math.random() * 75);
+    }
+    state.current.force += (state.current.targetForce - state.current.force) * Math.min(1, dt * 1.4);
+
+    for (const s of state.current.streaks) {
+      s.x += state.current.force * 2.2 * dt;
+      if (s.x > w + 60) s.x = -60;
+      if (s.x < -60) s.x = w + 60;
+    }
+
+    // Heavy Cargo Barge Physics (acceleration, hydrodynamic resistance, momentum, current)
     // Ratchet prevents back-slippage when idle/locked; incorrect reverse rotation reduces progress
     let pullForce = state.capstan.angularVelocity * 115;
     if (state.capstan.ratchetState === 'LOCKED' && pullForce < 0) {
@@ -466,7 +496,7 @@
     }
     const waterResistance = -state.barge.vx * (1.8 + (state.ballast.level / 100) * 0.8);
     const effectiveMass = state.barge.mass + (state.ballast.level / 100) * 2.4;
-    const accel = (pullForce + waterResistance) / effectiveMass;
+    const accel = (pullForce + waterResistance + state.current.force * 0.85) / effectiveMass;
     state.barge.vx += accel * dt;
     if (brake || (state.capstan.ratchetState === 'LOCKED' && state.barge.vx < 0)) {
       state.barge.vx *= Math.pow(0.05, dt);
@@ -530,6 +560,9 @@
     hudRatchet.textContent = state.capstan.ratchetState;
     hudBallast.textContent = `${Math.round(state.ballast.level)}%`;
     hudPressure.textContent = `${state.ballast.pressure} PSI`;
+    const curDir = state.current.force >= 0 ? '►' : '◄';
+    hudCurrent.textContent = `${curDir} ${Math.abs(Math.round(state.current.force))} kt`;
+    hudCurrent.style.color = Math.abs(state.current.force) > 75 ? '#ffbe0b' : '#7ee8fa';
     hudRatchet.style.color = state.capstan.ratchetState === 'RESISTANCE'
       ? '#ff595e'
       : state.capstan.ratchetState === 'CLICK-LOCK'
@@ -544,7 +577,7 @@
 
     const gravity = 360 * dt * dt;
     const damping = 0.96;
-    const swingForce = state.capstan.angularVelocity * 18 * dt * dt;
+    const swingForce = (state.capstan.angularVelocity * 18 + state.current.force * 0.9) * dt * dt;
 
     for (let i = 1; i < segs.length - 1; i++) {
       const s = segs[i];
@@ -632,6 +665,16 @@
       ctx.beginPath();
       ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    // Directional underwater current streaks
+    ctx.lineWidth = 1.5;
+    for (const s of state.current.streaks) {
+      ctx.strokeStyle = `rgba(126, 232, 250, ${s.alpha})`;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(s.x + (state.current.force >= 0 ? s.len : -s.len), s.y);
+      ctx.stroke();
     }
 
     // Floating debris

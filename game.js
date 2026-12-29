@@ -11,7 +11,14 @@
   const hudDepth = document.getElementById('hud-depth');
   const hudRotation = document.getElementById('hud-rotation');
   const hudTension = document.getElementById('hud-tension');
+  const hudAction = document.getElementById('hud-action');
   const hudScore = document.getElementById('hud-score');
+  const controlDeck = document.getElementById('control-deck');
+  const ctrlReverse = document.getElementById('ctrl-reverse');
+  const ctrlBrake = document.getElementById('ctrl-brake');
+  const ctrlForward = document.getElementById('ctrl-forward');
+  const ctrlReelIn = document.getElementById('ctrl-reel-in');
+  const ctrlReelOut = document.getElementById('ctrl-reel-out');
 
   const btnPlay = document.getElementById('btn-play');
   const btnInstructions = document.getElementById('btn-instructions');
@@ -36,6 +43,16 @@
     width: 0,
     height: 0,
     keys: {},
+    mouseControls: {
+      forward: false,
+      reverse: false,
+      brake: false,
+      reelIn: false,
+      reelOut: false,
+      draggingCapstan: false,
+      dragDir: 0
+    },
+    activeAction: 'IDLE',
     capstan: {
       angle: 0,
       angularVelocity: 0,
@@ -163,12 +180,14 @@
     hudLevel.textContent = LEVELS[levelIdx].name;
     hudScore.textContent = '0';
     hud.classList.remove('hidden');
+    controlDeck.classList.remove('hidden');
     showOverlay(null);
   }
 
   function returnToMenu() {
     state.mode = 'title';
     hud.classList.add('hidden');
+    controlDeck.classList.add('hidden');
     showOverlay(titleScreen);
   }
 
@@ -199,6 +218,43 @@
   });
 
   window.addEventListener('resize', resizeCanvas);
+
+  // Interactive Mouse Controls for Control Deck
+  function bindHoldButton(btn, prop) {
+    const start = e => { e.preventDefault(); state.mouseControls[prop] = true; };
+    const end = () => { state.mouseControls[prop] = false; };
+    btn.addEventListener('mousedown', start);
+    btn.addEventListener('touchstart', start, { passive: false });
+    window.addEventListener('mouseup', end);
+    window.addEventListener('touchend', end);
+  }
+  bindHoldButton(ctrlReverse, 'reverse');
+  bindHoldButton(ctrlBrake, 'brake');
+  bindHoldButton(ctrlForward, 'forward');
+  bindHoldButton(ctrlReelIn, 'reelIn');
+  bindHoldButton(ctrlReelOut, 'reelOut');
+
+  // Direct mouse drag on capstan wheel
+  canvas.addEventListener('mousedown', e => {
+    if (state.mode !== 'playing') return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+    if (Math.hypot(mx - state.width / 2, my - 64) < 70) {
+      state.mouseControls.draggingCapstan = true;
+      state.mouseControls.dragDir = mx >= state.width / 2 ? 1 : -1;
+    }
+  });
+  canvas.addEventListener('mousemove', e => {
+    if (!state.mouseControls.draggingCapstan) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    state.mouseControls.dragDir = mx >= state.width / 2 ? 1 : -1;
+  });
+  window.addEventListener('mouseup', () => {
+    state.mouseControls.draggingCapstan = false;
+    state.mouseControls.dragDir = 0;
+  });
 
   // Update Loop
   function update(dt) {
@@ -240,32 +296,54 @@
 
     if (state.mode !== 'playing') return;
 
-    // Capstan & Submersible Controls
-    const left = state.keys['ArrowLeft'] || state.keys['KeyA'];
-    const right = state.keys['ArrowRight'] || state.keys['KeyD'];
-    const up = state.keys['ArrowUp'] || state.keys['KeyW'];
-    const down = state.keys['ArrowDown'] || state.keys['KeyS'];
+    // Capstan & Submersible Controls (Keyboard + Mouse)
+    const left = state.keys['ArrowLeft'] || state.keys['KeyA'] || state.mouseControls.reverse || state.mouseControls.dragDir < 0;
+    const right = state.keys['ArrowRight'] || state.keys['KeyD'] || state.mouseControls.forward || state.mouseControls.dragDir > 0;
+    const up = state.keys['ArrowUp'] || state.keys['KeyW'] || state.mouseControls.reelIn;
+    const down = state.keys['ArrowDown'] || state.keys['KeyS'] || state.mouseControls.reelOut;
+    const brake = state.keys['KeyB'] || state.keys['ShiftLeft'] || state.keys['ShiftRight'] || state.mouseControls.brake;
+
+    // Immediate visual feedback on control deck buttons
+    ctrlReverse.classList.toggle('active-action', Boolean(left && !brake));
+    ctrlForward.classList.toggle('active-action', Boolean(right && !brake));
+    ctrlBrake.classList.toggle('active-action', Boolean(brake));
+    ctrlReelIn.classList.toggle('active-action', Boolean(up && !brake));
+    ctrlReelOut.classList.toggle('active-action', Boolean(down && !brake));
 
     let targetVel = 0;
-    if (left) {
-      state.sub.vx -= 340 * dt;
-      targetVel -= 2.4;
-    }
-    if (right) {
-      state.sub.vx += 340 * dt;
-      targetVel += 2.4;
-    }
-    if (up) {
-      state.capstan.cableLength = Math.max(state.capstan.minCable, state.capstan.cableLength - 150 * dt);
-      targetVel -= 3.2;
-    }
-    if (down) {
-      state.capstan.cableLength = Math.min(Math.min(state.capstan.maxCable, h - 120), state.capstan.cableLength + 150 * dt);
-      targetVel += 3.2;
+    if (brake) {
+      state.activeAction = 'BRAKING';
+      state.capstan.angularVelocity *= Math.pow(0.01, dt);
+      state.sub.vx *= Math.pow(0.01, dt);
+    } else {
+      if (left) {
+        state.sub.vx -= 340 * dt;
+        targetVel -= 2.4;
+      }
+      if (right) {
+        state.sub.vx += 340 * dt;
+        targetVel += 2.4;
+      }
+      if (up) {
+        state.capstan.cableLength = Math.max(state.capstan.minCable, state.capstan.cableLength - 150 * dt);
+        targetVel -= 3.2;
+      }
+      if (down) {
+        state.capstan.cableLength = Math.min(Math.min(state.capstan.maxCable, h - 120), state.capstan.cableLength + 150 * dt);
+        targetVel += 3.2;
+      }
+
+      if (right) state.activeAction = 'FORWARD';
+      else if (left) state.activeAction = 'REVERSE';
+      else if (up) state.activeAction = 'REEL IN';
+      else if (down) state.activeAction = 'LET OUT';
+      else state.activeAction = 'IDLE';
     }
 
     // Smooth mechanical inertia & rotation
-    state.capstan.angularVelocity += (targetVel - state.capstan.angularVelocity) * Math.min(1, dt * 8);
+    if (!brake) {
+      state.capstan.angularVelocity += (targetVel - state.capstan.angularVelocity) * Math.min(1, dt * 8);
+    }
     state.capstan.angle += state.capstan.angularVelocity * dt;
     state.capstan.chainOffset += state.capstan.angularVelocity * 18 * dt;
 
@@ -309,6 +387,7 @@
     const deg = ((Math.round((state.capstan.angle * 180) / Math.PI) % 360) + 360) % 360;
     hudRotation.textContent = `${deg}°`;
     hudTension.textContent = `${Math.round(state.capstan.tension)}%`;
+    hudAction.textContent = state.activeAction;
   }
 
   // Render Loop
@@ -547,13 +626,26 @@
     ctx.restore();
 
     // Ratchet pawl
-    ctx.fillStyle = '#ffbe0b';
+    ctx.fillStyle = state.activeAction === 'BRAKING' ? '#ff595e' : '#ffbe0b';
     ctx.beginPath();
     ctx.moveTo(capX + 36, capY - 26);
     ctx.lineTo(capX + 26, capY - 14);
     ctx.lineTo(capX + 42, capY - 12);
     ctx.closePath();
     ctx.fill();
+
+    // Visual feedback ring for active rotation / braking
+    if (state.activeAction !== 'IDLE') {
+      ctx.strokeStyle = state.activeAction === 'BRAKING'
+        ? 'rgba(255, 89, 94, 0.85)'
+        : state.activeAction === 'REVERSE'
+          ? 'rgba(255, 190, 11, 0.75)'
+          : 'rgba(126, 232, 250, 0.75)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(capX, capY, 37, 0, Math.PI * 2);
+      ctx.stroke();
+    }
 
     // Sonar pulse
     if (state.sub.sonarPulse > 0) {

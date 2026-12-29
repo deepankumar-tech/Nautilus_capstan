@@ -94,6 +94,73 @@ html, body {
   transform: translateY(-1px);
 }
 
+/* Interactive Control Deck */
+#control-deck {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: rgba(4, 16, 30, 0.82);
+  border: 1px solid rgba(72, 198, 239, 0.3);
+  border-radius: 14px;
+  backdrop-filter: blur(6px);
+  z-index: 10;
+  max-width: 95vw;
+}
+
+#control-deck.hidden {
+  display: none;
+}
+
+.control-buttons {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.ctrl-btn {
+  background: rgba(12, 36, 62, 0.9);
+  color: #d8f0ff;
+  border: 1px solid rgba(72, 198, 239, 0.35);
+  padding: 8px 13px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.ctrl-btn:hover {
+  background: rgba(20, 56, 94, 0.95);
+}
+
+.ctrl-btn.active-action {
+  background: #00b4d8;
+  color: #02060d;
+  border-color: #caf0f8;
+  box-shadow: 0 0 14px rgba(0, 180, 216, 0.65);
+  transform: scale(0.97);
+}
+
+.ctrl-stop.active-action {
+  background: #ffbe0b;
+  color: #02060d;
+  border-color: #fff3b0;
+  box-shadow: 0 0 14px rgba(255, 190, 11, 0.7);
+}
+
+.control-hint {
+  font-size: 0.75rem;
+  color: #8ab4d0;
+  text-align: center;
+}
+
 /* Overlays */
 .overlay {
   position: absolute;

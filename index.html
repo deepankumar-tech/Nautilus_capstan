@@ -17,10 +17,25 @@
         <span class="hud-stat">Depth: <strong id="hud-depth">1,200m</strong></span>
         <span class="hud-stat">Rotation: <strong id="hud-rotation">0°</strong></span>
         <span class="hud-stat">Tension: <strong id="hud-tension">0%</strong></span>
+        <span class="hud-stat">Action: <strong id="hud-action">IDLE</strong></span>
         <span class="hud-stat">Score: <strong id="hud-score">0</strong></span>
       </div>
       <div class="hud-right">
         <button id="btn-menu" class="btn-small">Menu</button>
+      </div>
+    </div>
+
+    <!-- Interactive Control Deck & Instructions -->
+    <div id="control-deck" class="hidden">
+      <div class="control-buttons">
+        <button id="ctrl-reverse" class="ctrl-btn" title="Reverse Rotation (A / Left)">◄ Reverse</button>
+        <button id="ctrl-brake" class="ctrl-btn ctrl-stop" title="Controlled Stop (B / Shift)">■ Stop</button>
+        <button id="ctrl-forward" class="ctrl-btn" title="Forward Rotation (D / Right)">Forward ►</button>
+        <button id="ctrl-reel-in" class="ctrl-btn" title="Reel In (W / Up)">▲ Reel In</button>
+        <button id="ctrl-reel-out" class="ctrl-btn" title="Let Out (S / Down)">▼ Let Out</button>
+      </div>
+      <div class="control-hint">
+        Keyboard: <strong>A/D</strong> or <strong>◄/►</strong> Rotate • <strong>W/S</strong> or <strong>▲/▼</strong> Cable • <strong>B / Shift</strong> Controlled Stop • <strong>Space</strong> Sonar • Mouse: Hold buttons or drag capstan
       </div>
     </div>
 

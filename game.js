@@ -14,6 +14,8 @@
   const hudChainState = document.getElementById('hud-chain-state');
   const hudBarge = document.getElementById('hud-barge');
   const hudRatchet = document.getElementById('hud-ratchet');
+  const hudBallast = document.getElementById('hud-ballast');
+  const hudPressure = document.getElementById('hud-pressure');
   const hudAction = document.getElementById('hud-action');
   const hudScore = document.getElementById('hud-score');
   const controlDeck = document.getElementById('control-deck');
@@ -22,6 +24,8 @@
   const ctrlForward = document.getElementById('ctrl-forward');
   const ctrlReelIn = document.getElementById('ctrl-reel-in');
   const ctrlReelOut = document.getElementById('ctrl-reel-out');
+  const ctrlBallastDown = document.getElementById('ctrl-ballast-down');
+  const ctrlBallastUp = document.getElementById('ctrl-ballast-up');
 
   const btnPlay = document.getElementById('btn-play');
   const btnInstructions = document.getElementById('btn-instructions');
@@ -52,6 +56,8 @@
       brake: false,
       reelIn: false,
       reelOut: false,
+      ballastDown: false,
+      ballastUp: false,
       draggingCapstan: false,
       dragDir: 0
     },
@@ -101,6 +107,11 @@
       startX: 160,
       destX: 0,
       deliveredTimer: 0
+    },
+    ballast: {
+      level: 50,
+      pressure: 50,
+      wavePhase: 0
     }
   };
 
@@ -279,6 +290,8 @@
   bindHoldButton(ctrlForward, 'forward');
   bindHoldButton(ctrlReelIn, 'reelIn');
   bindHoldButton(ctrlReelOut, 'reelOut');
+  bindHoldButton(ctrlBallastDown, 'ballastDown');
+  bindHoldButton(ctrlBallastUp, 'ballastUp');
 
   // Direct mouse drag on capstan wheel
   canvas.addEventListener('mousedown', e => {
@@ -347,6 +360,8 @@
     const right = state.keys['ArrowRight'] || state.keys['KeyD'] || state.mouseControls.forward || state.mouseControls.dragDir > 0;
     const up = state.keys['ArrowUp'] || state.keys['KeyW'] || state.mouseControls.reelIn;
     const down = state.keys['ArrowDown'] || state.keys['KeyS'] || state.mouseControls.reelOut;
+    const ballastDown = state.keys['KeyQ'] || state.mouseControls.ballastDown;
+    const ballastUp = state.keys['KeyE'] || state.mouseControls.ballastUp;
     const brake = state.keys['KeyB'] || state.keys['ShiftLeft'] || state.keys['ShiftRight'] || state.mouseControls.brake;
 
     // Immediate visual feedback on control deck buttons
@@ -355,6 +370,14 @@
     ctrlBrake.classList.toggle('active-action', Boolean(brake));
     ctrlReelIn.classList.toggle('active-action', Boolean(up && !brake));
     ctrlReelOut.classList.toggle('active-action', Boolean(down && !brake));
+    ctrlBallastDown.classList.toggle('active-action', Boolean(ballastDown));
+    ctrlBallastUp.classList.toggle('active-action', Boolean(ballastUp));
+
+    // Chamber Ballast adjustment
+    if (ballastDown) state.ballast.level = Math.max(0, state.ballast.level - 38 * dt);
+    if (ballastUp) state.ballast.level = Math.min(100, state.ballast.level + 38 * dt);
+    state.ballast.wavePhase += dt * (2.5 + Math.abs(state.barge.vx) * 0.04);
+    state.ballast.pressure = Math.round(25 + state.ballast.level * 0.75 + (state.capstan.cableLength / 420) * 30);
 
     let targetVel = 0;
     if (brake) {
@@ -441,15 +464,17 @@
     } else if (state.capstan.resistanceTimer > 0) {
       pullForce -= 85;
     }
-    const waterResistance = -state.barge.vx * 2.1;
-    const accel = (pullForce + waterResistance) / state.barge.mass;
+    const waterResistance = -state.barge.vx * (1.8 + (state.ballast.level / 100) * 0.8);
+    const effectiveMass = state.barge.mass + (state.ballast.level / 100) * 2.4;
+    const accel = (pullForce + waterResistance) / effectiveMass;
     state.barge.vx += accel * dt;
     if (brake || (state.capstan.ratchetState === 'LOCKED' && state.barge.vx < 0)) {
       state.barge.vx *= Math.pow(0.05, dt);
     }
     state.barge.x += state.barge.vx * dt;
     state.barge.x = Math.max(110, Math.min(w - 110, state.barge.x));
-    state.barge.y = h - 92;
+    const stabilityBob = Math.sin(state.time * 2.6) * (1 - state.ballast.level / 100) * 7;
+    state.barge.y = h - 92 + stabilityBob;
 
     if (state.barge.deliveredTimer > 0) {
       state.barge.deliveredTimer = Math.max(0, state.barge.deliveredTimer - dt);
@@ -503,6 +528,8 @@
     )));
     hudBarge.textContent = `${progress}%`;
     hudRatchet.textContent = state.capstan.ratchetState;
+    hudBallast.textContent = `${Math.round(state.ballast.level)}%`;
+    hudPressure.textContent = `${state.ballast.pressure} PSI`;
     hudRatchet.style.color = state.capstan.ratchetState === 'RESISTANCE'
       ? '#ff595e'
       : state.capstan.ratchetState === 'CLICK-LOCK'
@@ -635,7 +662,71 @@
       drawRelics();
       drawBargeAndDestination();
       drawCapstanAndSub(w);
+      drawBallastChamber();
     }
+  }
+
+  function drawBallastChamber() {
+    const x = 22;
+    const y = 76;
+    const w = 86;
+    const h = 118;
+
+    ctx.save();
+    // Chamber frame
+    ctx.fillStyle = 'rgba(4, 16, 30, 0.85)';
+    ctx.strokeStyle = 'rgba(72, 198, 239, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Animated water inside ballast tank
+    const fillRatio = state.ballast.level / 100;
+    const waterH = Math.max(4, (h - 28) * fillRatio);
+    const waterTop = y + h - 8 - waterH;
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x + 6, y + 20, w - 12, h - 28, 6);
+    ctx.clip();
+
+    ctx.fillStyle = 'rgba(0, 180, 216, 0.48)';
+    ctx.beginPath();
+    ctx.moveTo(x + 6, y + h);
+    for (let px = 0; px <= w - 12; px += 6) {
+      const wy = waterTop + Math.sin(state.ballast.wavePhase + px * 0.14) * 3;
+      ctx.lineTo(x + 6 + px, wy);
+    }
+    ctx.lineTo(x + w - 6, y + h);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.fillStyle = '#7ee8fa';
+    ctx.font = 'bold 10px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('BALLAST', x + w / 2, y + 14);
+
+    // Pressure Gauge below tank
+    const gx = x + w / 2;
+    const gy = y + h + 34;
+    ctx.fillStyle = 'rgba(4, 16, 30, 0.88)';
+    ctx.strokeStyle = 'rgba(72, 198, 239, 0.5)';
+    ctx.beginPath();
+    ctx.arc(gx, gy, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    const pAngle = -Math.PI * 0.75 + (state.ballast.pressure / 130) * Math.PI * 1.5;
+    ctx.strokeStyle = state.ballast.pressure > 95 ? '#ff595e' : '#ffbe0b';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.lineTo(gx + Math.cos(pAngle) * 17, gy + Math.sin(pAngle) * 17);
+    ctx.stroke();
+    ctx.restore();
   }
 
   function drawBargeAndDestination() {

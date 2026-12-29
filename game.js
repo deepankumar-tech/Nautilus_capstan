@@ -9,6 +9,8 @@
   const hud = document.getElementById('hud');
   const hudLevel = document.getElementById('hud-level');
   const hudDepth = document.getElementById('hud-depth');
+  const hudRotation = document.getElementById('hud-rotation');
+  const hudTension = document.getElementById('hud-tension');
   const hudScore = document.getElementById('hud-score');
 
   const btnPlay = document.getElementById('btn-play');
@@ -36,6 +38,9 @@
     keys: {},
     capstan: {
       angle: 0,
+      angularVelocity: 0,
+      chainOffset: 0,
+      tension: 25,
       cableLength: 180,
       minCable: 80,
       maxCable: 420
@@ -241,22 +246,35 @@
     const up = state.keys['ArrowUp'] || state.keys['KeyW'];
     const down = state.keys['ArrowDown'] || state.keys['KeyS'];
 
+    let targetVel = 0;
     if (left) {
       state.sub.vx -= 340 * dt;
-      state.capstan.angle -= 2.4 * dt;
+      targetVel -= 2.4;
     }
     if (right) {
       state.sub.vx += 340 * dt;
-      state.capstan.angle += 2.4 * dt;
+      targetVel += 2.4;
     }
     if (up) {
       state.capstan.cableLength = Math.max(state.capstan.minCable, state.capstan.cableLength - 150 * dt);
-      state.capstan.angle -= 3.2 * dt;
+      targetVel -= 3.2;
     }
     if (down) {
       state.capstan.cableLength = Math.min(Math.min(state.capstan.maxCable, h - 120), state.capstan.cableLength + 150 * dt);
-      state.capstan.angle += 3.2 * dt;
+      targetVel += 3.2;
     }
+
+    // Smooth mechanical inertia & rotation
+    state.capstan.angularVelocity += (targetVel - state.capstan.angularVelocity) * Math.min(1, dt * 8);
+    state.capstan.angle += state.capstan.angularVelocity * dt;
+    state.capstan.chainOffset += state.capstan.angularVelocity * 18 * dt;
+
+    // Calculate chain tension from cable length, lateral offset, and reeling speed
+    const lateralLoad = Math.abs(state.sub.x - w / 2) / (w * 0.5);
+    const cableRatio = (state.capstan.cableLength - state.capstan.minCable) / (state.capstan.maxCable - state.capstan.minCable);
+    const speedLoad = Math.abs(state.capstan.angularVelocity) * 6;
+    const rawTension = Math.min(100, Math.max(12, Math.round(20 + cableRatio * 45 + lateralLoad * 25 + speedLoad)));
+    state.capstan.tension += (rawTension - state.capstan.tension) * Math.min(1, dt * 6);
 
     // Apply drag & tether constraint
     state.sub.vx *= Math.pow(0.08, dt);
@@ -285,9 +303,12 @@
       spawnRelics();
     }
 
-    // Update HUD depth
+    // Update HUD telemetry
     const currentDepth = LEVELS[state.levelIndex].baseDepth + Math.round(state.capstan.cableLength * 2.5);
     hudDepth.textContent = `${currentDepth.toLocaleString()}m`;
+    const deg = ((Math.round((state.capstan.angle * 180) / Math.PI) % 360) + 360) % 360;
+    hudRotation.textContent = `${deg}°`;
+    hudTension.textContent = `${Math.round(state.capstan.tension)}%`;
   }
 
   // Render Loop
@@ -402,38 +423,137 @@
     }
   }
 
-  function drawCapstanAndSub(w) {
-    const capX = w / 2;
-    const capY = 58;
-
-    // Tether cable
-    ctx.strokeStyle = '#7ee8fa';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.moveTo(capX, capY);
-    ctx.lineTo(state.sub.x, state.sub.y);
-    ctx.stroke();
-
-    // Capstan winch drum
+  function drawGear(cx, cy, radius, teeth, angle, fill, stroke) {
     ctx.save();
-    ctx.translate(capX, capY);
-    ctx.rotate(state.capstan.angle);
-    ctx.fillStyle = '#1b3a57';
-    ctx.strokeStyle = '#48c6ef';
-    ctx.lineWidth = 2;
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.fillStyle = fill;
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.6;
+
+    const outerR = radius + 5;
+    const innerR = radius - 3;
     ctx.beginPath();
-    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    for (let i = 0; i < teeth; i++) {
+      const a0 = (i / teeth) * Math.PI * 2;
+      const a1 = ((i + 0.35) / teeth) * Math.PI * 2;
+      const a2 = ((i + 0.5) / teeth) * Math.PI * 2;
+      const a3 = ((i + 0.85) / teeth) * Math.PI * 2;
+      if (i === 0) ctx.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+      else ctx.lineTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+      ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+      ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+      ctx.lineTo(Math.cos(a3) * innerR, Math.sin(a3) * innerR);
+    }
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    for (let i = 0; i < 4; i++) {
-      ctx.rotate(Math.PI / 2);
+    ctx.beginPath();
+    ctx.arc(0, 0, radius * 0.38, 0, Math.PI * 2);
+    ctx.fillStyle = '#071526';
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawAnchorChain(x1, y1, x2, y2, offset) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const dist = Math.hypot(dx, dy);
+    const angle = Math.atan2(dy, dx);
+    const linkSpacing = 14;
+    const count = Math.floor(dist / linkSpacing);
+
+    ctx.save();
+    ctx.translate(x1, y1);
+    ctx.rotate(angle);
+    ctx.strokeStyle = '#90e0ef';
+    ctx.lineWidth = 2;
+
+    const shift = ((offset % linkSpacing) + linkSpacing) % linkSpacing;
+    for (let i = 0; i <= count; i++) {
+      const lx = i * linkSpacing + shift - linkSpacing;
+      if (lx < 0 || lx > dist) continue;
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(20, 0);
+      ctx.ellipse(lx, 0, 5.5, 3, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
+  }
+
+  function drawCapstanAndSub(w) {
+    const capX = w / 2;
+    const capY = 64;
+    const a = state.capstan.angle;
+
+    // Main chamber housing
+    ctx.fillStyle = 'rgba(7, 22, 38, 0.9)';
+    ctx.strokeStyle = 'rgba(72, 198, 239, 0.45)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(capX - 96, 14, 192, 86, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    // Visible meshing gears
+    drawGear(capX - 54, capY - 6, 20, 10, -a * 1.5, '#122c44', '#48c6ef');
+    drawGear(capX + 54, capY - 6, 20, 10, -a * 1.5 + 0.3, '#122c44', '#48c6ef');
+
+    // Connecting ropes to side pulleys
+    ctx.strokeStyle = 'rgba(202, 240, 248, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(capX - 54, capY - 6);
+    ctx.lineTo(state.sub.x - 14, state.sub.y);
+    ctx.moveTo(capX + 54, capY - 6);
+    ctx.lineTo(state.sub.x + 14, state.sub.y);
+    ctx.stroke();
+
+    // Anchor chain to submersible
+    drawAnchorChain(capX, capY + 18, state.sub.x, state.sub.y, state.capstan.chainOffset);
+
+    // Ratchet wheel & teeth
+    ctx.save();
+    ctx.translate(capX, capY);
+    ctx.rotate(a);
+    ctx.fillStyle = '#1b3a57';
+    ctx.strokeStyle = '#7ee8fa';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Ratchet teeth
+    const teeth = 12;
+    for (let i = 0; i < teeth; i++) {
+      const ta = (i / teeth) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ta) * 28, Math.sin(ta) * 28);
+      ctx.lineTo(Math.cos(ta + 0.12) * 34, Math.sin(ta + 0.12) * 34);
+      ctx.lineTo(Math.cos(ta + 0.25) * 28, Math.sin(ta + 0.25) * 28);
+      ctx.stroke();
+    }
+
+    // Capstan wheel spokes
+    for (let i = 0; i < 6; i++) {
+      ctx.rotate(Math.PI / 3);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(25, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Ratchet pawl
+    ctx.fillStyle = '#ffbe0b';
+    ctx.beginPath();
+    ctx.moveTo(capX + 36, capY - 26);
+    ctx.lineTo(capX + 26, capY - 14);
+    ctx.lineTo(capX + 42, capY - 12);
+    ctx.closePath();
+    ctx.fill();
 
     // Sonar pulse
     if (state.sub.sonarPulse > 0) {

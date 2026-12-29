@@ -152,7 +152,12 @@
       stabTension: 35,
       stabLocked: false
     },
-    obstacles: []
+    obstacles: [],
+    envEvent: {
+      type: 'NONE', // 'NONE' | 'SURGE' | 'PRESSURE_SPIKE'
+      timer: 8,
+      duration: 0
+    }
   };
 
   function resizeCanvas() {
@@ -549,6 +554,21 @@
     const targetY = 70 + state.capstan.cableLength;
     state.sub.y += (targetY - state.sub.y) * Math.min(1, dt * 8);
 
+    // Unpredictable environmental events (Levels 2+)
+    if (state.levelIndex >= 1) {
+      if (state.envEvent.duration > 0) {
+        state.envEvent.duration = Math.max(0, state.envEvent.duration - dt);
+        if (state.envEvent.duration === 0) state.envEvent.type = 'NONE';
+      } else {
+        state.envEvent.timer -= dt;
+        if (state.envEvent.timer <= 0) {
+          state.envEvent.timer = 7 + Math.random() * 5;
+          state.envEvent.type = Math.random() < 0.5 ? 'SURGE' : 'PRESSURE_SPIKE';
+          state.envEvent.duration = 3.5;
+        }
+      }
+    }
+
     // Dynamic underwater current shifts
     state.current.timer -= dt;
     if (state.current.timer <= 0) {
@@ -559,8 +579,9 @@
     }
     state.current.force += (state.current.targetForce - state.current.force) * Math.min(1, dt * 1.4);
 
+    const surgeMult = state.envEvent.type === 'SURGE' ? 1.45 : 1;
     for (const s of state.current.streaks) {
-      s.x += state.current.force * 2.2 * dt;
+      s.x += state.current.force * surgeMult * 2.2 * dt;
       if (s.x > w + 60) s.x = -60;
       if (s.x < -60) s.x = w + 60;
     }
@@ -583,7 +604,7 @@
     } else if (state.capstan.resistanceTimer > 0) {
       pullForce -= 85;
     }
-    const effectiveCurrent = state.stations.stabLocked ? state.current.force * 0.35 : state.current.force * 0.85;
+    const effectiveCurrent = (state.stations.stabLocked ? state.current.force * 0.35 : state.current.force * 0.85) * (state.envEvent.type === 'SURGE' ? 1.4 : 1);
     const waterResistance = -state.barge.vx * (1.8 + (state.ballast.level / 100) * 0.8);
     const effectiveMass = state.barge.mass + (state.ballast.level / 100) * 2.4;
     const accel = (pullForce + waterResistance + effectiveCurrent) / effectiveMass;
@@ -797,6 +818,13 @@
     const h = state.height;
     const lvl = LEVELS[state.levelIndex];
 
+    // Subtle screen shake during pressure spike or high chain tension
+    ctx.save();
+    if (state.mode === 'playing' && (state.envEvent.type === 'PRESSURE_SPIKE' || state.capstan.tension > 88)) {
+      const shake = state.envEvent.type === 'PRESSURE_SPIKE' ? 2.5 : 1.2;
+      ctx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+    }
+
     // Abyssal background gradient
     const bgGrad = ctx.createLinearGradient(0, 0, 0, h);
     bgGrad.addColorStop(0, lvl.bgTop);
@@ -860,7 +888,18 @@
       drawBargeAndDestination();
       drawCapstanAndSub(w);
       drawBallastChamber();
+
+      if (state.envEvent.type !== 'NONE') {
+        ctx.save();
+        ctx.fillStyle = state.envEvent.type === 'SURGE' ? '#48cae4' : '#ff595e';
+        ctx.font = 'bold 14px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        const msg = state.envEvent.type === 'SURGE' ? '🌊 CURRENT SURGE!' : '⚠ ABYSSAL PRESSURE SPIKE!';
+        ctx.fillText(msg, w / 2, 146);
+        ctx.restore();
+      }
     }
+    ctx.restore();
   }
 
   function drawCrushingDepthEffects(w, h) {
@@ -1004,9 +1043,10 @@
     ctx.fillText('DOCK', b.destX, b.y - 30);
     ctx.restore();
 
-    // Heavy underwater cargo barge
+    // Heavy underwater cargo barge with realistic velocity tilt
     ctx.save();
     ctx.translate(b.x, b.y);
+    ctx.rotate(Math.max(-0.1, Math.min(0.1, b.vx * 0.0012)));
     ctx.fillStyle = '#1f364d';
     ctx.strokeStyle = '#90e0ef';
     ctx.lineWidth = 2;

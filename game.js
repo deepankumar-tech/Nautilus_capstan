@@ -13,6 +13,7 @@
   const hudTension = document.getElementById('hud-tension');
   const hudChainState = document.getElementById('hud-chain-state');
   const hudBarge = document.getElementById('hud-barge');
+  const hudRatchet = document.getElementById('hud-ratchet');
   const hudAction = document.getElementById('hud-action');
   const hudScore = document.getElementById('hud-score');
   const controlDeck = document.getElementById('control-deck');
@@ -62,7 +63,12 @@
       tension: 25,
       cableLength: 180,
       minCable: 80,
-      maxCable: 420
+      maxCable: 420,
+      notchSize: Math.PI / 6,
+      lastNotch: 0,
+      clickTimer: 0,
+      resistanceTimer: 0,
+      ratchetState: 'LOCKED'
     },
     sub: {
       x: 0,
@@ -380,12 +386,37 @@
       else state.activeAction = 'IDLE';
     }
 
-    // Smooth mechanical inertia & rotation
+    // Smooth mechanical inertia & ratchet-driven rotation
     if (!brake) {
+      // Incorrect (reverse) rotation creates mechanical resistance
+      if (left && !right) {
+        targetVel *= 0.45;
+        state.capstan.resistanceTimer = 0.25;
+        state.capstan.ratchetState = 'RESISTANCE';
+      }
       state.capstan.angularVelocity += (targetVel - state.capstan.angularVelocity) * Math.min(1, dt * 8);
     }
     state.capstan.angle += state.capstan.angularVelocity * dt;
     state.capstan.chainOffset += state.capstan.angularVelocity * 18 * dt;
+
+    // Ratchet tooth interval detection & mechanical click
+    const currentNotch = Math.floor(state.capstan.angle / state.capstan.notchSize);
+    if (currentNotch > state.capstan.lastNotch) {
+      state.capstan.lastNotch = currentNotch;
+      state.capstan.clickTimer = 0.16;
+      state.capstan.ratchetState = 'CLICK-LOCK';
+    } else if (currentNotch < state.capstan.lastNotch) {
+      state.capstan.lastNotch = currentNotch;
+    }
+
+    if (state.capstan.clickTimer > 0) {
+      state.capstan.clickTimer = Math.max(0, state.capstan.clickTimer - dt);
+    }
+    if (state.capstan.resistanceTimer > 0) {
+      state.capstan.resistanceTimer = Math.max(0, state.capstan.resistanceTimer - dt);
+    } else if (state.capstan.clickTimer === 0) {
+      state.capstan.ratchetState = Math.abs(state.capstan.angularVelocity) < 0.15 || brake ? 'LOCKED' : 'ENGAGED';
+    }
 
     // Calculate chain tension from cable length, lateral offset, and reeling speed
     const lateralLoad = Math.abs(state.sub.x - w / 2) / (w * 0.5);
@@ -403,11 +434,17 @@
     state.sub.y += (targetY - state.sub.y) * Math.min(1, dt * 8);
 
     // Heavy Cargo Barge Physics (acceleration, hydrodynamic resistance, momentum)
-    const pullForce = state.capstan.angularVelocity * 115;
+    // Ratchet prevents back-slippage when idle/locked; incorrect reverse rotation reduces progress
+    let pullForce = state.capstan.angularVelocity * 115;
+    if (state.capstan.ratchetState === 'LOCKED' && pullForce < 0) {
+      pullForce = 0;
+    } else if (state.capstan.resistanceTimer > 0) {
+      pullForce -= 85;
+    }
     const waterResistance = -state.barge.vx * 2.1;
     const accel = (pullForce + waterResistance) / state.barge.mass;
     state.barge.vx += accel * dt;
-    if (brake) {
+    if (brake || (state.capstan.ratchetState === 'LOCKED' && state.barge.vx < 0)) {
       state.barge.vx *= Math.pow(0.05, dt);
     }
     state.barge.x += state.barge.vx * dt;
@@ -465,6 +502,12 @@
       ((state.barge.x - state.barge.startX) / Math.max(1, state.barge.destX - state.barge.startX)) * 100
     )));
     hudBarge.textContent = `${progress}%`;
+    hudRatchet.textContent = state.capstan.ratchetState;
+    hudRatchet.style.color = state.capstan.ratchetState === 'RESISTANCE'
+      ? '#ff595e'
+      : state.capstan.ratchetState === 'CLICK-LOCK'
+        ? '#ffbe0b'
+        : '#7ee8fa';
     hudAction.textContent = state.activeAction;
   }
 
@@ -836,14 +879,25 @@
     }
     ctx.restore();
 
-    // Ratchet pawl
-    ctx.fillStyle = state.activeAction === 'BRAKING' ? '#ff595e' : '#ffbe0b';
+    // Ratchet pawl with mechanical click animation
+    const pawlKick = state.capstan.clickTimer > 0 ? -0.35 : 0;
+    ctx.save();
+    ctx.translate(capX + 36, capY - 22);
+    ctx.rotate(pawlKick);
+    ctx.fillStyle = state.capstan.resistanceTimer > 0
+      ? '#ff595e'
+      : state.capstan.clickTimer > 0
+        ? '#fff3b0'
+        : state.activeAction === 'BRAKING'
+          ? '#ff595e'
+          : '#ffbe0b';
     ctx.beginPath();
-    ctx.moveTo(capX + 36, capY - 26);
-    ctx.lineTo(capX + 26, capY - 14);
-    ctx.lineTo(capX + 42, capY - 12);
+    ctx.moveTo(0, -4);
+    ctx.lineTo(-12, 8);
+    ctx.lineTo(6, 10);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
 
     // Visual feedback ring for active rotation / braking
     if (state.activeAction !== 'IDLE') {

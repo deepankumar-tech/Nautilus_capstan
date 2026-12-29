@@ -144,7 +144,12 @@
       count: 0,
       multiplier: 1,
       flashTimer: 0,
-      lostTension: false
+      lostTension: false,
+      usedStabilizer: false
+    },
+    achievement: {
+      title: '',
+      timer: 0
     },
     stations: {
       active: 0, // 0 = Main Pull, 1 = Stabilizer
@@ -588,6 +593,7 @@
 
     // Multi-node station coordination
     if (state.stations.active === 1) {
+      state.combo.usedStabilizer = true;
       state.stations.stabLocked = brake || Math.abs(state.capstan.angularVelocity) < 0.15;
       if (right) state.stations.stabAngle += 2.0 * dt;
       if (left) state.stations.stabAngle -= 2.0 * dt;
@@ -629,12 +635,24 @@
         state.combo.count += 1;
         state.combo.multiplier = Math.min(5, 1 + state.combo.count);
         state.combo.flashTimer = 2.0;
-        state.timer += 15; // Expand timer for consecutive clean passes
+        const nodeBonus = state.combo.usedStabilizer ? 250 : 0;
+        const timeBonus = state.combo.usedStabilizer ? 20 : 15;
+        state.timer += timeBonus;
+        state.score += nodeBonus;
+
+        if (state.combo.usedStabilizer) {
+          state.achievement = { title: 'ACHIEVEMENT: MULTI-NODE MASTER (+250)', timer: 2.8 };
+        } else if (state.combo.multiplier === 2) {
+          state.achievement = { title: 'ACHIEVEMENT: IRON RATCHET (2x COMBO)', timer: 2.8 };
+        } else if (state.combo.multiplier >= 4) {
+          state.achievement = { title: 'ACHIEVEMENT: ABYSSAL HAULER (4x+)', timer: 2.8 };
+        }
       } else {
         state.combo.count = 0;
         state.combo.multiplier = 1;
       }
       state.combo.lostTension = false;
+      state.combo.usedStabilizer = false;
       state.score += 500 * state.combo.multiplier;
       state.deliveries += 1;
       hudScore.textContent = String(state.score);
@@ -678,6 +696,9 @@
     }
     if (state.combo.flashTimer > 0) {
       state.combo.flashTimer = Math.max(0, state.combo.flashTimer - dt);
+    }
+    if (state.achievement.timer > 0) {
+      state.achievement.timer = Math.max(0, state.achievement.timer - dt);
     }
 
     // Update Verlet anchor chain physics connected to the barge
@@ -898,6 +919,14 @@
         ctx.fillText(msg, w / 2, 146);
         ctx.restore();
       }
+      if (state.achievement.timer > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 190, 11, ${Math.min(1, state.achievement.timer)})`;
+        ctx.font = 'bold 15px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`★ ${state.achievement.title} ★`, w / 2, 172);
+        ctx.restore();
+      }
     }
     ctx.restore();
   }
@@ -960,6 +989,14 @@
         ctx.fill();
       }
       ctx.restore();
+      if (state.achievement.timer > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 190, 11, ${Math.min(1, state.achievement.timer)})`;
+        ctx.font = 'bold 15px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`★ ${state.achievement.title} ★`, w / 2, 172);
+        ctx.restore();
+      }
     }
     ctx.restore();
   }
@@ -1321,6 +1358,14 @@
       ctx.moveTo(0, 0);
       ctx.lineTo(25, 0);
       ctx.stroke();
+      if (state.achievement.timer > 0) {
+        ctx.save();
+        ctx.fillStyle = `rgba(255, 190, 11, ${Math.min(1, state.achievement.timer)})`;
+        ctx.font = 'bold 15px Segoe UI, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(`★ ${state.achievement.title} ★`, w / 2, 172);
+        ctx.restore();
+      }
     }
     ctx.restore();
 

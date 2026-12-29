@@ -12,6 +12,7 @@
   const hudRotation = document.getElementById('hud-rotation');
   const hudTension = document.getElementById('hud-tension');
   const hudChainState = document.getElementById('hud-chain-state');
+  const hudBarge = document.getElementById('hud-barge');
   const hudAction = document.getElementById('hud-action');
   const hudScore = document.getElementById('hud-score');
   const controlDeck = document.getElementById('control-deck');
@@ -83,6 +84,17 @@
       numSegments: 14,
       snagged: false,
       status: 'NORMAL'
+    },
+    barge: {
+      x: 160,
+      y: 0,
+      vx: 0,
+      mass: 3.2,
+      width: 96,
+      height: 34,
+      startX: 160,
+      destX: 0,
+      deliveredTimer: 0
     }
   };
 
@@ -152,10 +164,15 @@
     // Collectible relics
     spawnRelics();
 
-    // Reset submarine position
+    // Reset submarine & barge positions
     state.sub.x = w / 2;
     state.sub.y = 70 + state.capstan.cableLength;
-    initChain(w / 2, 82, state.sub.x, state.sub.y);
+    state.barge.startX = 150;
+    state.barge.x = state.barge.startX;
+    state.barge.y = h - 92;
+    state.barge.vx = 0;
+    state.barge.destX = Math.max(320, w - 150);
+    initChain(w / 2, 82, state.barge.x, state.barge.y - 12);
   }
 
   function initChain(x1, y1, x2, y2) {
@@ -194,7 +211,10 @@
     state.sub.y = 70 + state.capstan.cableLength;
     state.sub.vx = 0;
     state.sub.vy = 0;
-    initChain(state.width / 2, 82, state.sub.x, state.sub.y);
+    state.barge.x = state.barge.startX;
+    state.barge.vx = 0;
+    state.barge.deliveredTimer = 0;
+    initChain(state.width / 2, 82, state.barge.x, state.barge.y - 12);
     spawnRelics();
 
     hudLevel.textContent = LEVELS[levelIdx].name;
@@ -382,7 +402,32 @@
     const targetY = 70 + state.capstan.cableLength;
     state.sub.y += (targetY - state.sub.y) * Math.min(1, dt * 8);
 
-    // Update Verlet anchor chain physics
+    // Heavy Cargo Barge Physics (acceleration, hydrodynamic resistance, momentum)
+    const pullForce = state.capstan.angularVelocity * 115;
+    const waterResistance = -state.barge.vx * 2.1;
+    const accel = (pullForce + waterResistance) / state.barge.mass;
+    state.barge.vx += accel * dt;
+    if (brake) {
+      state.barge.vx *= Math.pow(0.05, dt);
+    }
+    state.barge.x += state.barge.vx * dt;
+    state.barge.x = Math.max(110, Math.min(w - 110, state.barge.x));
+    state.barge.y = h - 92;
+
+    if (state.barge.deliveredTimer > 0) {
+      state.barge.deliveredTimer = Math.max(0, state.barge.deliveredTimer - dt);
+    }
+
+    // Check barge destination docking
+    if (Math.abs(state.barge.x - state.barge.destX) < 28) {
+      state.score += 500;
+      hudScore.textContent = String(state.score);
+      state.barge.deliveredTimer = 2.2;
+      state.barge.x = state.barge.startX;
+      state.barge.vx = 0;
+    }
+
+    // Update Verlet anchor chain physics connected to the barge
     updateChainPhysics(dt, w / 2, 82);
 
     if (state.sub.sonarPulse > 0) {
@@ -416,6 +461,10 @@
       : state.chain.status === 'LOOSE'
         ? '#ffbe0b'
         : '#7ee8fa';
+    const progress = Math.max(0, Math.min(100, Math.round(
+      ((state.barge.x - state.barge.startX) / Math.max(1, state.barge.destX - state.barge.startX)) * 100
+    )));
+    hudBarge.textContent = `${progress}%`;
     hudAction.textContent = state.activeAction;
   }
 
@@ -443,8 +492,8 @@
     for (let iter = 0; iter < 6; iter++) {
       segs[0].x = capX;
       segs[0].y = capY;
-      segs[segs.length - 1].x = state.sub.x;
-      segs[segs.length - 1].y = state.sub.y;
+      segs[segs.length - 1].x = state.barge.x;
+      segs[segs.length - 1].y = state.barge.y - 14;
 
       for (let i = 0; i < segs.length - 1; i++) {
         const a = segs[i];
@@ -541,7 +590,62 @@
 
     if (state.mode === 'playing') {
       drawRelics();
+      drawBargeAndDestination();
       drawCapstanAndSub(w);
+    }
+  }
+
+  function drawBargeAndDestination() {
+    const b = state.barge;
+
+    // Destination dock beacon
+    ctx.save();
+    ctx.strokeStyle = 'rgba(126, 232, 250, 0.7)';
+    ctx.setLineDash([6, 6]);
+    ctx.lineWidth = 2;
+    ctx.strokeRect(b.destX - 52, b.y - 24, 104, 48);
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#7ee8fa';
+    ctx.font = 'bold 11px Segoe UI, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('DOCK', b.destX, b.y - 30);
+    ctx.restore();
+
+    // Heavy underwater cargo barge
+    ctx.save();
+    ctx.translate(b.x, b.y);
+    ctx.fillStyle = '#1f364d';
+    ctx.strokeStyle = '#90e0ef';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-b.width / 2, -b.height / 2);
+    ctx.lineTo(b.width / 2, -b.height / 2);
+    ctx.lineTo(b.width / 2 - 10, b.height / 2);
+    ctx.lineTo(-b.width / 2 + 10, b.height / 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Cargo containers on barge
+    ctx.fillStyle = '#0077b6';
+    ctx.fillRect(-30, -b.height / 2 - 10, 26, 10);
+    ctx.fillStyle = '#ff7b00';
+    ctx.fillRect(4, -b.height / 2 - 10, 26, 10);
+
+    // Anchor tow ring
+    ctx.fillStyle = '#ffbe0b';
+    ctx.beginPath();
+    ctx.arc(0, -14, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    if (b.deliveredTimer > 0) {
+      ctx.save();
+      ctx.fillStyle = '#7ee8fa';
+      ctx.font = 'bold 20px Segoe UI, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('BARGE DELIVERED! +500', state.width / 2, state.height * 0.42);
+      ctx.restore();
     }
   }
 
